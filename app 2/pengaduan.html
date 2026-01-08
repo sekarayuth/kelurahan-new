@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Pengaduan Warga</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css">
+    <style>
+        /* Styling status border */
+        .card-pengaduan { border-left: 5px solid #6c757d; transition: transform 0.2s; }
+        .card-pengaduan:hover { transform: translateY(-2px); }
+        .status-menunggu { border-left-color: #ffc107; } /* Kuning */
+        .status-proses { border-left-color: #0dcaf0; }   /* Biru Muda */
+        .status-selesai { border-left-color: #198754; }  /* Hijau */
+        .status-tolak { border-left-color: #dc3545; }    /* Merah */
+    </style>
+</head>
+<body class="bg-light">
+
+    <nav class="navbar navbar-expand-lg navbar-dark bg-primary mb-4 shadow-sm">
+        <div class="container">
+            <a class="navbar-brand fw-bold" href="#">Sistem Kelurahan</a>
+            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
+                <span class="navbar-toggler-icon"></span>
+            </button>
+            <div class="collapse navbar-collapse" id="navbarNav">
+                <ul class="navbar-nav me-auto">
+                    <li class="nav-item">
+                        <a class="nav-link" href="index.html">Data Warga</a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link active fw-bold" href="pengaduan.html">Pengaduan</a>
+                    </li>
+                </ul>
+                <button class="btn btn-outline-light btn-sm" id="logout-btn">Keluar</button>
+            </div>
+        </div>
+    </nav>
+
+    <div class="container">
+        <div class="d-flex justify-content-between align-items-center mb-4">
+            <h2 class="h4 text-primary"><i class="bi bi-megaphone-fill"></i> Daftar Pengaduan</h2>
+            <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#addModal">
+                <i class="bi bi-plus-lg"></i> Buat Pengaduan
+            </button>
+        </div>
+
+        <div class="row mb-3">
+            <div class="col-md-12">
+                <div class="alert alert-info d-flex align-items-center" role="alert">
+                    <i class="bi bi-info-circle me-2"></i>
+                    <div>Data di bawah ini diambil dari API Pengaduan.</div>
+                </div>
+            </div>
+        </div>
+
+        <div id="pengaduan-container" class="row">
+            <div class="col-12 text-center py-5">
+                <div class="spinner-border text-primary" role="status"></div>
+                <p class="mt-2 text-muted">Memuat data pengaduan...</p>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal fade" id="addModal" tabindex="-1">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Buat Pengaduan Baru</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <form id="form-pengaduan">
+                        <div class="mb-3">
+                            <label class="form-label">Judul / Subjek</label>
+                            <input type="text" id="input-judul" class="form-control" required placeholder="Contoh: Lampu jalan mati">
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Isi Pengaduan</label>
+                            <textarea id="input-isi" class="form-control" rows="4" required placeholder="Jelaskan detail pengaduan Anda..."></textarea>
+                        </div>
+                        </form>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Batal</button>
+                    <button type="button" id="btn-save" class="btn btn-primary">Kirim Pengaduan</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            // --- KONFIGURASI ---
+            const apiBaseUrl = 'http://127.0.0.1:8000/api/pengaduan/';
+            const token = localStorage.getItem('authToken');
+            const container = document.getElementById('pengaduan-container');
+            const modalEl = document.getElementById('addModal');
+            const modal = new bootstrap.Modal(modalEl);
+
+            // --- CEK LOGIN ---
+            if (!token) {
+                window.location.href = 'login.html';
+                return;
+            }
+
+            // --- FUNGSI UTILITIES ---
+            function escapeHtml(text) {
+                if (!text) return '-';
+                return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#039;");
+            }
+
+            function getStatusBadge(status) {
+                // Sesuaikan string status dengan yang ada di database Django Anda
+                status = (status || '').toLowerCase();
+                if (status === 'selesai') return '<span class="badge bg-success">Selesai</span>';
+                if (status === 'proses') return '<span class="badge bg-info text-dark">Diproses</span>';
+                if (status === 'tolak') return '<span class="badge bg-danger">Ditolak</span>';
+                return '<span class="badge bg-warning text-dark">Menunggu</span>';
+            }
+
+            function getStatusClass(status) {
+                status = (status || '').toLowerCase();
+                if (status === 'selesai') return 'status-selesai';
+                if (status === 'proses') return 'status-proses';
+                if (status === 'tolak') return 'status-tolak';
+                return 'status-menunggu';
+            }
+
+            // --- RENDER CARD ---
+            function renderCard(item) {
+                const col = document.createElement('div');
+                col.className = 'col-md-6 col-lg-4 mb-4';
+                
+                // Gunakan field yang sesuai dengan JSON backend Anda
+                // Contoh: item.judul, item.isi_pengaduan, item.nama_pelapor
+                const judul = item.judul || item.subjek || 'Tanpa Judul';
+                const isi = item.isi_pengaduan || item.deskripsi || item.pesan || '';
+                const pelapor = item.nama_pelapor || item.pelapor || 'Warga';
+                const tanggal = item.created_at ? new Date(item.created_at).toLocaleDateString('id-ID') : '-';
+                
+                col.innerHTML = `
+                    <div class="card h-100 shadow-sm card-pengaduan ${getStatusClass(item.status)}">
+                        <div class="card-body">
+                            <div class="d-flex justify-content-between align-items-start mb-2">
+                                <h5 class="card-title text-truncate" title="${escapeHtml(judul)}">${escapeHtml(judul)}</h5>
+                                ${getStatusBadge(item.status)}
+                            </div>
+                            <h6 class="card-subtitle mb-3 text-muted small">
+                                <i class="bi bi-person-circle"></i> ${escapeHtml(pelapor)} &bull; ${tanggal}
+                            </h6>
+                            <p class="card-text text-secondary">${escapeHtml(isi)}</p>
+                        </div>
+                        <div class="card-footer bg-transparent border-top-0 d-flex justify-content-end">
+                            <button class="btn btn-sm btn-outline-danger btn-delete" data-id="${item.id}">
+                                <i class="bi bi-trash"></i> Hapus
+                            </button>
+                        </div>
+                    </div>
+                `;
+                return col;
+            }
+
+            // --- LOAD DATA ---
+            async function loadData() {
+                container.innerHTML = '<div class="col-12 text-center my-5"><div class="spinner-border text-primary"></div></div>';
+                try {
+                    const resp = await fetch(apiBaseUrl, {
+                        headers: { 'Authorization': 'Token ' + token }
+                    });
+                    
+                    if (resp.status === 404) {
+                        container.innerHTML = '<div class="col-12"><div class="alert alert-warning">API URL Pengaduan tidak ditemukan.</div></div>';
+                        return;
+                    }
+                    if (!resp.ok) throw new Error('Gagal mengambil data');
+
+                    const data = await resp.json();
+                    // Handle format pagination (results) atau array langsung
+                    const list = Array.isArray(data) ? data : (data.results || []);
+
+                    container.innerHTML = ''; // Bersihkan loader
+
+                    if (list.length === 0) {
+                        container.innerHTML = `
+                            <div class="col-12 text-center my-5">
+                                <img src="https://via.placeholder.com/100?text=Empty" class="mb-3 opacity-50" style="width:80px">
+                                <p class="text-muted">Belum ada data pengaduan.</p>
+                            </div>`;
+                        return;
+                    }
+
+                    list.forEach(item => {
+                        container.appendChild(renderCard(item));
+                    });
+
+                    // Attach Event Delete
+                    document.querySelectorAll('.btn-delete').forEach(btn => {
+                        btn.addEventListener('click', async (e) => {
+                            if(!confirm('Yakin hapus pengaduan ini?')) return;
+                            const id = e.target.closest('button').dataset.id;
+                            await deleteData(id);
+                        });
+                    });
+
+                } catch (err) {
+                    console.error(err);
+                    container.innerHTML = `<div class="col-12"><div class="alert alert-danger">Terjadi kesalahan: ${err.message}</div></div>`;
+                }
+            }
+
+            // --- TAMBAH DATA (POST) ---
+            document.getElementById('btn-save').addEventListener('click', async () => {
+                const btn = document.getElementById('btn-save');
+                const judul = document.getElementById('input-judul').value;
+                const isi = document.getElementById('input-isi').value;
+
+                if (!judul || !isi) {
+                    alert('Judul dan Isi wajib diisi!');
+                    return;
+                }
+
+                btn.disabled = true;
+                btn.textContent = 'Mengirim...';
+
+                try {
+                    const resp = await fetch(apiBaseUrl, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Authorization': 'Token ' + token
+                        },
+                        // Sesuaikan field JSON dengan serializer Django Anda
+                        body: JSON.stringify({ 
+                            judul: judul, 
+                            isi_pengaduan: isi 
+                            // status biasanya default 'menunggu' dari backend
+                        })
+                    });
+
+                    if (!resp.ok) {
+                        const errData = await resp.json();
+                        throw new Error(JSON.stringify(errData));
+                    }
+
+                    // Sukses
+                    modal.hide();
+                    document.getElementById('form-pengaduan').reset();
+                    loadData(); // Reload list
+
+                } catch (err) {
+                    alert('Gagal mengirim: ' + err.message);
+                } finally {
+                    btn.disabled = false;
+                    btn.textContent = 'Kirim Pengaduan';
+                }
+            });
+
+            // --- HAPUS DATA (DELETE) ---
+            async function deleteData(id) {
+                try {
+                    const resp = await fetch(`${apiBaseUrl}${id}/`, {
+                        method: 'DELETE',
+                        headers: { 'Authorization': 'Token ' + token }
+                    });
+                    if (!resp.ok) throw new Error('Gagal menghapus');
+                    loadData();
+                } catch (err) {
+                    alert(err.message);
+                }
+            }
+
+            // --- LOGOUT ---
+            document.getElementById('logout-btn').addEventListener('click', () => {
+                localStorage.removeItem('authToken');
+                window.location.href = 'login.html';
+            });
+
+            // Initial Load
+            loadData();
+        });
+    </script>
+</body>
+</html>
